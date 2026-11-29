@@ -81,6 +81,16 @@ class TimerPageState extends State<TimerPage> {
     await _finish(interrupted: true);
   }
 
+  Future<void> _togglePause() async {
+    if (_busy) return;
+    if (focus.isPaused) {
+      await focus.resume();
+    } else {
+      await focus.pause();
+    }
+    if (mounted) setState(() {});
+  }
+
   Future<void> _requestStop() async {
     if (_busy) return;
     await _finish(interrupted: false);
@@ -143,7 +153,8 @@ class TimerPageState extends State<TimerPage> {
                 const SizedBox(height: 8),
                 const LocalWallClock(key: Key('timer_wall_clock')),
                 const SizedBox(height: 8),
-                const Text('正向计时', style: TextStyle(color: Colors.black45)),
+                Text(focus.isPaused ? '正向计时 · 已暂停' : '正向计时',
+                    key: const Key('timer_state'), style: const TextStyle(color: Colors.black45)),
                 const SizedBox(height: 24),
                 Text(
                   clock,
@@ -151,6 +162,18 @@ class TimerPageState extends State<TimerPage> {
                   style: const TextStyle(fontSize: 64, fontWeight: FontWeight.w300, fontFeatures: [FontFeature.tabularFigures()], letterSpacing: 2),
                 ),
                 const Spacer(),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    key: const Key('timer_pause'),
+                    onPressed: _togglePause,
+                    icon: Icon(focus.isPaused ? Icons.play_arrow : Icons.pause),
+                    label: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        child: Text(focus.isPaused ? '继续' : '暂停', style: const TextStyle(fontSize: 18))),
+                  ),
+                ),
+                const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(

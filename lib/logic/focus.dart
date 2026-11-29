@@ -14,6 +14,9 @@ class FocusSession {
   /// [forward] = 正向计时；[countdown] = 锁屏倒计时
   final String kind;
 
+  /// 正向计时中的暂停区间（开始, 结束）。暂停时间不计入时长与统计。
+  final List<(DateTime, DateTime)> pauses;
+
   const FocusSession({
     required this.id,
     required this.category,
@@ -21,13 +24,42 @@ class FocusSession {
     required this.end,
     required this.interrupted,
     this.kind = forward,
+    this.pauses = const [],
   });
 
   bool get isCountdown => kind == countdown;
 
+  /// 暂停总秒数（只计在 start..end 内的部分）。
+  int get pausedSeconds {
+    var ms = 0;
+    for (final (a, b) in pauses) {
+      final s0 = a.isBefore(start) ? start : a;
+      final e0 = b.isAfter(end) ? end : b;
+      if (e0.isAfter(s0)) ms += e0.difference(s0).inMilliseconds;
+    }
+    return ms ~/ 1000;
+  }
+
+  /// 实际专注秒数 = 结束 − 开始 − 暂停。
   int get seconds {
-    final n = end.difference(start).inSeconds;
+    final n = end.difference(start).inSeconds - pausedSeconds;
     return n < 0 ? 0 : n;
+  }
+
+  /// 去掉暂停后的有效区间，按时间排序。
+  List<(DateTime, DateTime)> get activeIntervals {
+    final ps = [...pauses]..sort((x, y) => x.$1.compareTo(y.$1));
+    final out = <(DateTime, DateTime)>[];
+    var t = start;
+    for (final (a, b) in ps) {
+      final s0 = a.isBefore(start) ? start : a;
+      final e0 = b.isAfter(end) ? end : b;
+      if (!e0.isAfter(s0)) continue;
+      if (s0.isAfter(t)) out.add((t, s0));
+      if (e0.isAfter(t)) t = e0;
+    }
+    if (end.isAfter(t)) out.add((t, end));
+    return out;
   }
 
   DateTime get startDay => Ymd.fromDateTime(start);
@@ -39,7 +71,21 @@ class FocusSession {
         'end': end.millisecondsSinceEpoch,
         'interrupted': interrupted,
         'kind': kind,
+        if (pauses.isNotEmpty)
+          'pauses': [for (final (a, b) in pauses) [a.millisecondsSinceEpoch, b.millisecondsSinceEpoch]],
       };
+
+  static List<(DateTime, DateTime)> parsePauses(Object? raw) {
+    final out = <(DateTime, DateTime)>[];
+    if (raw is List) {
+      for (final e in raw) {
+        if (e is List && e.length == 2 && e[0] is int && e[1] is int && (e[1] as int) >= (e[0] as int)) {
+          out.add((DateTime.fromMillisecondsSinceEpoch(e[0] as int), DateTime.fromMillisecondsSinceEpoch(e[1] as int)));
+        }
+      }
+    }
+    return out;
+  }
 
   static FocusSession? fromJson(Map<String, dynamic> m) {
     final id = m['id']?.toString();
@@ -53,6 +99,7 @@ class FocusSession {
       end: DateTime.fromMillisecondsSinceEpoch(endMs),
       interrupted: m['interrupted'] == true,
       kind: m['kind'] == countdown ? countdown : forward,
+      pauses: parsePauses(m['pauses']),
     );
   }
 }
@@ -174,17 +221,18 @@ class FocusCalc {
         ? DateTime.utc(t.year, t.month, t.day, t.hour)
         : DateTime(t.year, t.month, t.day, t.hour);
     for (final s in sessions) {
-      var t = s.start;
-      final end = s.end;
-      if (!t.isBefore(end)) continue;
-      while (t.isBefore(end)) {
-        final sliceEnd = hourStart(t).add(const Duration(hours: 1)).isBefore(end)
-            ? hourStart(t).add(const Duration(hours: 1))
-            : end;
-        if (t.year == year && t.month == month) {
-          hours[t.hour] += sliceEnd.difference(t).inSeconds;
+      // 暂停时间不计：只按有效区间拆分
+      for (final (from, end) in s.activeIntervals) {
+        var t = from;
+        while (t.isBefore(end)) {
+          final sliceEnd = hourStart(t).add(const Duration(hours: 1)).isBefore(end)
+              ? hourStart(t).add(const Duration(hours: 1))
+              : end;
+          if (t.year == year && t.month == month) {
+            hours[t.hour] += sliceEnd.difference(t).inSeconds;
+          }
+          t = sliceEnd;
         }
-        t = sliceEnd;
       }
     }
     return hours;

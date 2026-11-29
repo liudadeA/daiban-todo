@@ -31,6 +31,12 @@ class FocusStore extends ChangeNotifier {
   /// 锁屏倒计时：计划结束的时刻（正向计时为 null）
   DateTime? runningTarget;
 
+  /// 正向计时已结束的暂停区间；[pausedAt] 非空表示当前正在暂停。
+  List<(DateTime, DateTime)> runningPauses = [];
+  DateTime? pausedAt;
+
+  bool get isPaused => pausedAt != null;
+
   /// 打开时自动处理的结果（例如进程被杀期间倒计时已到点），界面取走后清空。
   String? pendingNotice;
 
@@ -63,10 +69,38 @@ class FocusStore extends ChangeNotifier {
 
   bool get isRunning => runningStart != null;
 
+  /// 已专注秒数（不含暂停）。暂停时冻结。
   int get elapsedSeconds {
     if (runningStart == null) return 0;
-    final n = now.difference(runningStart!).inSeconds;
+    final until = pausedAt ?? now;
+    var pausedMs = 0;
+    for (final (a, b) in runningPauses) {
+      pausedMs += b.difference(a).inMilliseconds;
+    }
+    final n = (until.difference(runningStart!).inMilliseconds - pausedMs) ~/ 1000;
     return n < 0 ? 0 : n;
+  }
+
+  /// 暂停正向计时（锁屏倒计时不能暂停）。暂停不算中断。
+  Future<bool> pause() async {
+    if (!isRunning || isCountdown || isPaused) return false;
+    pausedAt = now;
+    await _saveActive();
+    notifyListeners();
+    return true;
+  }
+
+  /// 继续正向计时。
+  Future<bool> resume() async {
+    if (!isRunning || isCountdown || !isPaused) return false;
+    final a = pausedAt!;
+    var b = now;
+    if (b.isBefore(a)) b = a;
+    runningPauses = [...runningPauses, (a, b)];
+    pausedAt = null;
+    await _saveActive();
+    notifyListeners();
+    return true;
   }
 
   Future<void> load() async {
@@ -75,6 +109,8 @@ class FocusStore extends ChangeNotifier {
     runningCategory = null;
     runningStart = null;
     runningTarget = null;
+    runningPauses = [];
+    pausedAt = null;
     if (await file.exists()) {
       try {
         final raw = jsonDecode(utf8.decode(await file.readAsBytes(), allowMalformed: true));
@@ -103,6 +139,11 @@ class FocusStore extends ChangeNotifier {
           runningStart = DateTime.fromMillisecondsSinceEpoch(startMs);
           final t = m['target'];
           if (t is int) runningTarget = DateTime.fromMillisecondsSinceEpoch(t);
+          if (runningTarget == null) {
+            runningPauses = FocusSession.parsePauses(m['pauses']);
+            final p = m['pausedAt'];
+            if (p is int) pausedAt = DateTime.fromMillisecondsSinceEpoch(p);
+          }
         }
       } catch (_) {}
     }
@@ -139,6 +180,9 @@ class FocusStore extends ChangeNotifier {
             'category': runningCategory,
             'start': runningStart!.millisecondsSinceEpoch,
             if (runningTarget != null) 'target': runningTarget!.millisecondsSinceEpoch,
+            if (runningPauses.isNotEmpty)
+              'pauses': [for (final (a, b) in runningPauses) [a.millisecondsSinceEpoch, b.millisecondsSinceEpoch]],
+            if (pausedAt != null) 'pausedAt': pausedAt!.millisecondsSinceEpoch,
           }));
     }
   }
@@ -150,6 +194,8 @@ class FocusStore extends ChangeNotifier {
     runningCategory = category;
     runningStart = now;
     runningTarget = null;
+    runningPauses = [];
+    pausedAt = null;
     await _saveActive();
     notifyListeners();
     return true;
@@ -162,6 +208,8 @@ class FocusStore extends ChangeNotifier {
     runningCategory = category;
     runningStart = now;
     runningTarget = now.add(duration);
+    runningPauses = [];
+    pausedAt = null;
     await prefs.setInt(kLockMinutes, duration.inMinutes);
     await prefs.setString(kLockCategory, category ?? '');
     await _saveActive();
@@ -190,12 +238,20 @@ class FocusStore extends ChangeNotifier {
     final cat = runningCategory;
     final kind = isCountdown ? FocusSession.countdown : FocusSession.forward;
     final id = runningId ?? start.microsecondsSinceEpoch.toString();
+    // 暂停中结束：把未结束的暂停补到结束时刻，暂停时间不计入
+    final pauses = [
+      ...runningPauses,
+      if (pausedAt != null) (pausedAt!, end.isBefore(pausedAt!) ? pausedAt! : end),
+    ];
     runningId = null;
     runningCategory = null;
     runningStart = null;
     runningTarget = null;
+    runningPauses = [];
+    pausedAt = null;
     await _saveActive();
-    final session = FocusSession(id: id, category: cat, start: start, end: end, interrupted: interrupted, kind: kind);
+    final session = FocusSession(
+        id: id, category: cat, start: start, end: end, interrupted: interrupted, kind: kind, pauses: kind == FocusSession.forward ? pauses : const []);
     if (session.seconds < minSeconds) {
       notifyListeners();
       return null;
