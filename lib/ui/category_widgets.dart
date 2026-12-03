@@ -57,7 +57,7 @@ class ImportChoice {
 
 /// 导入确认对话框：设置类别、选择追加 / 覆盖。
 Future<ImportChoice?> showImportDialog(BuildContext context, TodoStore store, ImportPreview p) {
-  final cat = TextEditingController(text: p.defaultCategory ?? store.primaryCategory ?? '');
+  final cat = TextEditingController(text: p.suggestedDialogCategory(store.primaryCategory) ?? '');
   var keep = true;
   return showDialog<ImportChoice>(
     context: context,
@@ -71,9 +71,14 @@ Future<ImportChoice?> showImportDialog(BuildContext context, TodoStore store, Im
             const SizedBox(height: 12),
             CategoryField(
               controller: cat,
-              categories: {...store.categories, if (p.defaultCategory != null) p.defaultCategory!}.toList()..sort(),
+              categories: {
+                ...store.categories,
+                for (final c in p.importCategories())
+                  if (c != null) c,
+              }.toList()
+                ..sort(),
               label: '导入后的类别',
-              helper: '类别会成为每条任务的第一个 +标签；同一类别的任务会一起提前 / 顺延。',
+              helper: '留空则保留原来的类别；填写后全部归入这一类（成为第一个 +标签）。同一类别的任务会一起提前 / 顺延。',
             ),
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,

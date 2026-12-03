@@ -41,6 +41,15 @@ class ImportPreview {
   /// 导入数据里出现的类别（第一个 +标签；没有则为未分类）。
   Set<String?> importCategories() => {...todo, ...done}.map((e) => e.category).toSet();
 
+  /// 导入对话框的默认类别：多种类别（含「未分类」与其它类并存）时留空，保留各任务原来的类别；
+  /// 只有一种已命名类别时填该类别；全部未分类时用日历名或 [fallback]（例如设置里的默认类别）。
+  String? suggestedDialogCategory([String? fallback]) {
+    final cats = importCategories();
+    if (cats.length > 1) return null;
+    if (cats.length == 1 && cats.single != null) return cats.single;
+    return calendarCategory ?? fallback;
+  }
+
 }
 
 /// 数据层：todo.txt / done.txt 存在应用私有目录，设置与“上次处理日期”存在 SharedPreferences。
