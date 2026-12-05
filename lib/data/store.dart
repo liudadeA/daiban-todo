@@ -52,7 +52,8 @@ class ImportPreview {
 
 }
 
-/// 数据层：todo.txt / done.txt 存在应用私有目录，设置与“上次处理日期”存在 SharedPreferences。
+/// 数据层：未完成与已完成分两个独立存储——`todo.txt` / `done.txt`（应用私有目录）；
+/// 设置与“上次处理日期”在 SharedPreferences。覆盖待办只写 todo.txt，不会删改已完成。
 class TodoStore extends ChangeNotifier {
   static const kShiftBack = 'shiftBack';
   static const kPullForward = 'pullForward';
@@ -147,16 +148,50 @@ class TodoStore extends ChangeNotifier {
   // ---------------------------------------------------------------- 读写
 
   Future<void> load() async {
-    todo = await _readFile(todoFile);
-    done = await _readFile(doneFile);
+    final fromTodo = await _readFile(todoFile);
+    final fromDone = await _readFile(doneFile);
+    // 按完成状态分流到两个独立列表：已完成只进 done，未完成只进 todo。
+    // 兼容旧数据把 x 行写进 todo.txt、或把未完成写进 done.txt 的混存情况。
+    final migrated = _partitionByDone(fromTodo, fromDone);
     // 老数据没有 plan: 标签：补写并落盘一次
-    if (_ensurePlans()) {
-      await dir.create(recursive: true);
-      await todoFile.writeAsString(_join(todo), encoding: utf8);
-      await doneFile.writeAsString(_join(done), encoding: utf8);
+    final plans = _ensurePlans();
+    if (migrated || plans) {
+      await _persistFiles(saveTodo: true, saveDone: true);
     }
     notifyListeners();
     await _afterPersist();
+  }
+
+  /// 把两个文件读出的行按 done 标记拆进 [todo] / [done]。返回是否发生了跨文件迁移。
+  bool _partitionByDone(List<TodoItem> fromTodoFile, List<TodoItem> fromDoneFile) {
+    final open = <TodoItem>[];
+    final closed = <TodoItem>[];
+    var migrated = false;
+    for (final i in fromTodoFile) {
+      if (i.done) {
+        closed.add(i);
+        migrated = true;
+      } else {
+        open.add(i);
+      }
+    }
+    for (final i in fromDoneFile) {
+      if (i.done) {
+        closed.add(i);
+      } else {
+        open.add(i);
+        migrated = true;
+      }
+    }
+    todo = open;
+    done = closed;
+    return migrated;
+  }
+
+  /// 若内存里出现错位（已完成还在 todo，或未完成还在 done），当场纠正。返回是否纠正过。
+  bool _segregateInMemory() {
+    if (!todo.any((t) => t.done) && !done.any((t) => !t.done)) return false;
+    return _partitionByDone(List.of(todo), List.of(done));
   }
 
   Future<List<TodoItem>> _readFile(File f) async {
@@ -185,11 +220,28 @@ class TodoStore extends ChangeNotifier {
     return changed;
   }
 
-  Future<void> _save() async {
-    _ensurePlans();
+  /// 只写待办文件。调用前应已 [_segregateInMemory]。
+  Future<void> _writeTodoFile() async {
+    await todoFile.writeAsString(_join(todo.where((t) => !t.done).toList()), encoding: utf8);
+  }
+
+  /// 只写已完成文件。调用前应已 [_segregateInMemory]。
+  Future<void> _writeDoneFile() async {
+    await doneFile.writeAsString(_join(done.where((t) => t.done).toList()), encoding: utf8);
+  }
+
+  Future<void> _persistFiles({required bool saveTodo, required bool saveDone}) async {
     await dir.create(recursive: true);
-    await todoFile.writeAsString(_join(todo), encoding: utf8);
-    await doneFile.writeAsString(_join(done), encoding: utf8);
+    if (saveTodo) await _writeTodoFile();
+    if (saveDone) await _writeDoneFile();
+  }
+
+  /// 落盘。默认两个文件都写；覆盖待办且未改动已完成时只传 [doneChanged]: false，
+  /// 这样不会重写 done.txt，从存储层保证「覆盖待办不碰已完成」。
+  Future<void> _save({bool todoChanged = true, bool doneChanged = true}) async {
+    final moved = _segregateInMemory();
+    _ensurePlans();
+    await _persistFiles(saveTodo: todoChanged || moved, saveDone: doneChanged || moved);
     notifyListeners();
     await _afterPersist();
   }
@@ -338,23 +390,27 @@ class TodoStore extends ChangeNotifier {
   }
 
   /// 导入。追加模式下跳过与现有任务完全相同的行（避免重复导入造成每天多出一份，
-  /// 导致“今日任务”永远清不空）。覆盖模式只删除导入数据中出现的那些类别的待办，
-  /// 已完成一律保留；其它类别原样保留。导入文件里的已完成行若与现有完全相同则
-  /// 跳过，否则追加。返回跳过的条数。
+  /// 导致“今日任务”永远清不空）。覆盖模式只删除导入数据中出现的那些类别的**待办**
+  /// （只改 todo 列表 / todo.txt），已完成列表与 done.txt 一律不删；其它类别的待办
+  /// 原样保留。导入文件里的已完成行若与现有完全相同则跳过，否则追加到已完成存储。
+  /// 返回跳过的条数。
   Future<int> applyImport(ImportPreview p, {required bool replace}) async {
     _pushUndo();
     final c = today;
     if (replace) {
       final cats = p.importCategories();
-      todo.removeWhere((t) => cats.contains(t.category));
+      // 覆盖待办：只从待办存储移除，绝不动已完成存储
+      todo.removeWhere((t) => !t.done && cats.contains(t.category));
     }
     final seenTodo = todo.map((e) => e.toLine()).toSet();
     final seenDone = done.map((e) => e.toLine()).toSet();
     var skipped = 0;
+    var doneChanged = false;
     for (final i in [...p.todo, ...p.done]) {
       i.ensurePlan(); // 导入时记下原计划日期
     }
     for (final i in p.todo) {
+      if (i.done) continue; // 待办列表不应混入已完成
       if (seenTodo.add(i.toLine())) {
         todo.add(i);
       } else {
@@ -362,15 +418,26 @@ class TodoStore extends ChangeNotifier {
       }
     }
     for (final i in p.done) {
+      if (!i.done) {
+        // 预览里偶发未完成进了 done 桶时，仍归入待办存储
+        if (seenTodo.add(i.toLine())) {
+          todo.add(i);
+        } else {
+          skipped++;
+        }
+        continue;
+      }
       if (seenDone.add(i.toLine())) {
         done.add(i);
+        doneChanged = true;
       } else {
         skipped++;
       }
     }
     // 导入视为一次新的计划，当天不再触发补偿顺延
     await prefs.setString(kLastProcessed, Ymd.fmt(c));
-    await _save();
+    // 未改动已完成时只写 todo.txt，避免覆盖待办时重写 / 误伤 done.txt
+    await _save(todoChanged: true, doneChanged: doneChanged);
     return skipped;
   }
 
