@@ -57,6 +57,8 @@ class ImportPreview {
 class TodoStore extends ChangeNotifier {
   static const kShiftBack = 'shiftBack';
   static const kPullForward = 'pullForward';
+  /// 一次性迁移标记：把旧版「默认开启」改为「默认关闭」。
+  static const kPullForwardMigratedOff = 'pullForwardMigratedOff';
   static const kLastProcessed = 'lastProcessed';
 
   final Directory dir;
@@ -81,7 +83,9 @@ class TodoStore extends ChangeNotifier {
   DateTime get today => Ymd.fromDateTime(_now());
 
   bool get shiftBackEnabled => prefs.getBool(kShiftBack) ?? true;
-  bool get pullForwardEnabled => prefs.getBool(kPullForward) ?? true;
+  /// 完成即提前（自动前推）全局开关。默认关闭：做完一天的任务后不再自动提前下一批。
+  /// 升级用户也会在首次加载时迁到关闭（见 [_migratePullForwardDefaultOff]）。
+  bool get pullForwardEnabled => prefs.getBool(kPullForward) ?? false;
   DateTime? get lastProcessed {
     final s = prefs.getString(kLastProcessed);
     return s == null ? null : Ymd.parse(s);
@@ -142,12 +146,23 @@ class TodoStore extends ChangeNotifier {
 
   Future<void> setPullForward(bool v) async {
     await prefs.setBool(kPullForward, v);
+    // 用户已显式选择后，视为迁移完成，避免下次加载又被强制关掉
+    await prefs.setBool(kPullForwardMigratedOff, true);
     notifyListeners();
+  }
+
+  /// 升级到「默认关闭」：不论旧值是什么，首次加载都关掉自动完成即提前。
+  /// 之后用户可在设置里重新打开；已写过迁移标记的不再改动。
+  Future<void> _migratePullForwardDefaultOff() async {
+    if (prefs.getBool(kPullForwardMigratedOff) == true) return;
+    await prefs.setBool(kPullForward, false);
+    await prefs.setBool(kPullForwardMigratedOff, true);
   }
 
   // ---------------------------------------------------------------- 读写
 
   Future<void> load() async {
+    await _migratePullForwardDefaultOff();
     final fromTodo = await _readFile(todoFile);
     final fromDone = await _readFile(doneFile);
     // 按完成状态分流到两个独立列表：已完成只进 done，未完成只进 todo。

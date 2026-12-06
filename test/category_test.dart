@@ -35,7 +35,10 @@ void main() {
 
   setUp(() async {
     tmp = await Directory.systemTemp.createTemp('daiban_cat');
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      TodoStore.kPullForwardMigratedOff: true,
+      TodoStore.kPullForward: true,
+    });
     clock = DateTime(2026, 11, 11, 9);
     store = await open();
     await store.applyImport(store.preview(plan), replace: true);

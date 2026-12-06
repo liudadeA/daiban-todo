@@ -25,7 +25,10 @@ void main() {
 
   setUp(() async {
     tmp = await Directory.systemTemp.createTemp('daiban_reg');
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      TodoStore.kPullForwardMigratedOff: true,
+      TodoStore.kPullForward: true,
+    });
     clock = DateTime(2026, 11, 11, 9, 0);
   });
   tearDown(() async => tmp.delete(recursive: true));
@@ -154,7 +157,10 @@ void main() {
       expect([...ds]..sort(), ds);
     });
     test('导出 .ics 再导入：任务一一对应，不会被再次拆分', () async {
-      SharedPreferences.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({
+      TodoStore.kPullForwardMigratedOff: true,
+      TodoStore.kPullForward: true,
+    });
       final s = await open();
       await s.applyImport(s.preview('(A) 背单词，每天 30 个；含逗号 +考研 @家里 due:2026-11-12 t:2026-11-12\n无日期任务'),
           replace: true);
