@@ -190,7 +190,12 @@ void main() {
     late TodoStore store;
 
     Future<TodoStore> make([Map<String, Object> prefsInit = const {}]) async {
-      SharedPreferences.setMockInitialValues(prefsInit);
+      final merged = <String, Object>{
+        TodoStore.kPullForwardMigratedOff: true,
+        TodoStore.kPullForward: true,
+        ...prefsInit,
+      };
+      SharedPreferences.setMockInitialValues(merged);
       final prefs = await SharedPreferences.getInstance();
       final s = TodoStore(dir: tmp, prefs: prefs, now: () => clock);
       await s.load();

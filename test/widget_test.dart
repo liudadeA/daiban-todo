@@ -8,7 +8,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   testWidgets('今日页渲染、勾选完成触发“已提前”提示', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      TodoStore.kPullForwardMigratedOff: true,
+      TodoStore.kPullForward: true,
+    });
     late TodoStore store;
     await tester.runAsync(() async {
       final prefs = await SharedPreferences.getInstance();
@@ -39,7 +42,10 @@ void main() {
   });
 
   testWidgets('今日按类别分组，每组有“提前下一批”；长按进入多选', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      TodoStore.kPullForwardMigratedOff: true,
+      TodoStore.kPullForward: true,
+    });
     late TodoStore store;
     await tester.runAsync(() async {
       final prefs = await SharedPreferences.getInstance();

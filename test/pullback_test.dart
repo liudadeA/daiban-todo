@@ -24,7 +24,10 @@ void main() {
 
   setUp(() async {
     tmp = await Directory.systemTemp.createTemp('daiban_pb');
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      TodoStore.kPullForwardMigratedOff: true,
+      TodoStore.kPullForward: true,
+    });
     clock = DateTime(2026, 11, 11, 20);
   });
   tearDown(() async => tmp.delete(recursive: true));

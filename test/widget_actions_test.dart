@@ -13,7 +13,9 @@ void main() {
 
   Future<TodoStore> open({bool pull = true}) async {
     final prefs = await SharedPreferences.getInstance();
-    if (!pull) await prefs.setBool(TodoStore.kPullForward, false);
+    // 跳过「默认关闭」迁移，按参数显式设定，便于单测旧的自动提前行为
+    await prefs.setBool(TodoStore.kPullForwardMigratedOff, true);
+    await prefs.setBool(TodoStore.kPullForward, pull);
     final s = TodoStore(dir: tmp, prefs: prefs, now: () => clock);
     await s.load();
     return s;

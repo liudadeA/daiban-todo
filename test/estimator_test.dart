@@ -175,7 +175,10 @@ void main() {
     DateTime now = DateTime(2026, 11, 11, 9);
     setUp(() async {
       tmp = await Directory.systemTemp.createTemp('daiban_plan');
-      SharedPreferences.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({
+      TodoStore.kPullForwardMigratedOff: true,
+      TodoStore.kPullForward: true,
+    });
       now = DateTime(2026, 11, 11, 9);
       s = TodoStore(dir: tmp, prefs: await SharedPreferences.getInstance(), now: () => now);
     });
@@ -289,7 +292,10 @@ void main() {
     late Directory tmp;
     setUp(() async {
       tmp = await Directory.systemTemp.createTemp('daiban_est');
-      SharedPreferences.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({
+      TodoStore.kPullForwardMigratedOff: true,
+      TodoStore.kPullForward: true,
+    });
     });
     tearDown(() async => tmp.delete(recursive: true));
 

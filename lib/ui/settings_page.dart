@@ -64,7 +64,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
             SwitchListTile(
               title: const Text('完成即提前（全局默认）'),
-              subtitle: const Text('某类别今日任务（含逾期）全部完成后，只把该类别下一批日期的未完成任务整体提前到今天。'),
+              subtitle: const Text('默认关闭。开启后，某类别今日任务（含逾期）全部完成后，只把该类别下一批提前显示到今天（不改截止日期）。手动「提前下一批」不受此开关影响。'),
               value: store.pullForwardEnabled,
               onChanged: store.setPullForward,
             ),

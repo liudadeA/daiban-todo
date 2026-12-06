@@ -22,7 +22,10 @@ void main() {
   Map<String, String> dates() => {for (final t in [...s.todo, ...s.done]) t.text: '${t.due}/${t.start}/${t.plan}'};
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('early_visibility_');
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      TodoStore.kPullForwardMigratedOff: true,
+      TodoStore.kPullForward: true,
+    });
     now = DateTime(2026, 11, 11, 9);
     s = await open();
     await s.applyImport(s.preview('A +408 due:2026-11-11 t:2026-11-10\n'
